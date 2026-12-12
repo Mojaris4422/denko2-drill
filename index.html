@@ -987,7 +987,7 @@ $("xconf").addEventListener("click",e=>{
 });
 
 // ── 記録の控え（Googleスプレッドシート）。ブラウザにも今まで通り保存する
-const BK_URL="";
+const BK_URL="https://script.google.com/macros/s/AKfycbz7WFaMOUE3woHrsNsSpSrTd9RQypX0UldybyRLUiKJW3jMlIANbn3x76qA51TX76sSKg/exec";
 let bkTimer=null,bkBusy=false,bkAgain=false,bkMsg="";
 async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 const mkKey=(name,pin)=>sha("denko2|"+name+"|"+pin);
