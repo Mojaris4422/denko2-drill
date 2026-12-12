@@ -26,6 +26,9 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(-
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .where{font-size:12px;color:var(--sub);word-break:break-all;margin-top:6px}
 .where.on{color:var(--cu)}
+#bk input{width:100%;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);color:var(--ink);margin:6px 0}
+#bk button{margin-top:6px}
+.xng{color:#c0392b}
 </style>
 </head>
 <body>
@@ -101,7 +104,11 @@ h1{font-size:clamp(24px,6vw,32px);line-height:1.1;margin:0;font-weight:700;text-
   <div class="cats" id="modes"></div>
   <h2 style="margin-top:22px">分野ごとに（上から学ぶ順）</h2>
   <div class="cats" id="cats"></div>
-  <details class="xf" id="xfer"><summary>記録の引き継ぎ</summary>
+  <div class="xf" id="bk">
+    <h2 style="margin:4px 0 6px">記録の控え（消えないように）</h2>
+    <div id="bkbody"></div>
+  </div>
+  <details class="xf" id="xfer"><summary>記録の引き継ぎ（コードで運ぶ）</summary>
     <p>スマホを替えるときや、LINEとClaudeアプリなど別の場所で開くときに使います。記録はこのスマホのこのページにだけ保存されているので、移すときはコードで運びます。</p>
     <p class="st1">1. 今の記録をコードにする</p>
     <button id="xout">記録のコードを出してコピー</button>
@@ -743,7 +750,7 @@ const Q=[
 ["oc10", "zukigo", "傍記なしのコンセント（15A 125V）の刃受けは？", "縦向きで2本ともまっすぐ", ["横向きで2本ともまっすぐ", "縦向きで片側がT形", "横向きで片側がL形"], "125Vなので縦、15Aなのでまっすぐ。", ""]
 ];
 
-const VER="1.4";
+const VER="1.5";
 const byId=Object.fromEntries(Q.map(q=>[q[0],q]));
 const KEY="denko2-drill-v1";
 const $=id=>document.getElementById(id);
@@ -771,7 +778,7 @@ try{
   }
 }catch(e){}
 if(!LIC[st.lic])st.lic=0;
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){if(cloudState!=="on")$("nosave").hidden=false}cloudSave()};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){$("nosave").hidden=false}bkSoon()};
 // 記録が保存できる開き方かどうかを、開いたときに確かめる
 {let ok=false;try{localStorage.setItem("denko2-check","1");ok=localStorage.getItem("denko2-check")==="1";localStorage.removeItem("denko2-check")}catch(e){}
  if(!ok)$("nosave").hidden=false}
@@ -802,20 +809,17 @@ $("name").value=st.name;
 $("name").addEventListener("input",e=>{st.name=e.target.value.trim();save();$("hline").href="https://line.me/R/share?text="+encodeURIComponent(report(true))});
 $("foot").textContent=`ver ${VER}・全${Q.length}問。間違いや分かりにくいところに気づいたら、伊藤まで知らせてください。`;
 // 記録の保存場所の表示
-let cloudState="wait";// wait=確認中 on=Claudeに保存 off=このブラウザだけ denied=保存が許可されていない
 const where=document.createElement("div");where.className="where";$("foot").after(where);
 function showWhere(){
-  const t={wait:"確認しています…",on:"Claude（ログイン中・ブラウザが変わっても残ります）",off:"このスマホのブラウザ（ホーム画面に追加して、いつも同じ開き方で使ってください）",denied:"このブラウザ（このアカウントはClaudeへの保存が許可されていません）"}[cloudState];
-  where.textContent="記録の保存場所："+t;where.classList.toggle("on",cloudState==="on");
-  if(cloudState==="on")$("nosave").hidden=true;
+  const t=!BK_URL?"このスマホのブラウザ":st.bk?`このスマホのブラウザ＋スプレッドシートの控え（${st.bk.at?"最後に送ったのは "+st.bk.at:"まだ送っていません"}）`:"このスマホのブラウザだけ（控えを始めると消えなくなります）";
+  where.textContent="記録の保存場所："+t;where.classList.toggle("on",!!st.bk);
 }
-showWhere();
 
 let cur=null;
 function show(id){
   for(const s of["home","quiz","result"])$(s).style.display=s===id?"block":"none";
   const home=id==="home";
-  $("name").readOnly=!home;
+  $("name").readOnly=!home||!!st.bk;
   $("lic").classList.toggle("lock",!home);
   for(const b of $("lic").querySelectorAll("button"))b.disabled=!home;
   window.scrollTo(0,0);
@@ -982,50 +986,84 @@ $("xconf").addEventListener("click",e=>{
   $("xconf").innerHTML='<p class="xok">記録を戻しました。</p>';
 });
 
-// Claude側への保存（ログインしている人だけ）。ブラウザにも今まで通り保存する
-let cloud=null,cloudUid=null,cloudTimer=null,cloudBusy=false,cloudDirty=false;
-const cloudRef=()=>cloud.doc("data/users/"+cloudUid+"/progress");
-async function cloudPush(){
-  if(cloudState!=="on")return;
-  if(cloudBusy){cloudDirty=true;return}
-  cloudBusy=true;
-  try{await cloudRef().set(JSON.parse(JSON.stringify(st)))}
-  catch(e){
-    if(e&&e.code==="invalid_argument"){cloudState="denied";showWhere()}
-    else if(e&&e.code==="unavailable"){cloudDirty=true}
-  }
-  cloudBusy=false;
-  if(cloudDirty){cloudDirty=false;clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudPush,3000)}
+// ── 記録の控え（Googleスプレッドシート）。ブラウザにも今まで通り保存する
+const BK_URL="";
+let bkTimer=null,bkBusy=false,bkAgain=false,bkMsg="";
+async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+const mkKey=(name,pin)=>sha("denko2|"+name+"|"+pin);
+function bkSum(){
+  const m=mastery(Q),rk=rankOf(),t=st.days[today()]||{n:0,o:0};
+  return{lic:LIC[st.lic].name,rank:rk.name,score:rk.score,pct:m.pct,mastered:m.mastered,todayN:t.n,todayO:t.o,totN:st.tot.n,totO:st.tot.o,rate:st.tot.n?Math.round(st.tot.o/st.tot.n*100):0,days:Object.keys(st.days).length,streak:streak()};
 }
-function cloudSave(){if(cloudState!=="on")return;clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudPush,1500)}
-const nAns=s=>(s&&s.tot&&s.tot.n)||0;
-(async()=>{
+function bkSoon(){if(!BK_URL||!st.bk)return;clearTimeout(bkTimer);bkTimer=setTimeout(bkPush,4000)}
+async function bkPush(){
+  if(!BK_URL||!st.bk)return;
+  if(bkBusy){bkAgain=true;return}
+  bkBusy=true;clearTimeout(bkTimer);
   try{
-    if(!window.claude||!window.claude.use){cloudState="off";showWhere();return}
-    const [db,user]=await Promise.all([window.claude.use("db"),window.claude.use("user")]);
-    const uid=user?await user.id():null;
-    if(!db||!uid){cloudState="off";showWhere();return}
-    cloud=db;cloudUid=uid;
-    let snap=await cloudRef().get();
-    if(snap.metadata&&snap.metadata.fromCache){await new Promise(r=>setTimeout(r,2500));snap=await cloudRef().get()}
-    if(snap.metadata&&snap.metadata.fromCache){cloudState="off";showWhere();return}
-    const remote=snap.exists?snap.data():null;
-    cloudState="on";showWhere();
-    if(remote&&remote.v===2&&nAns(remote)>=nAns(st)){
-      // Claude側の記録のほうが多い（または同じ）：そちらを使う
-      const keepName=st.name;
-      st=Object.assign({v:2,name:"",lic:0,cnt:0,q:{},days:{},tot:{n:0,o:0},every:null,rank:null},JSON.parse(JSON.stringify(remote)));
-      if(!st.name&&keepName)st.name=keepName;
-      if(!LIC[st.lic])st.lic=0;
-      try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}
-      if($("home").style.display!=="none"){$("name").value=st.name;renderLic();renderHome()}
-      if(st.name!==remote.name)cloudPush();
-    }else{
-      // Claude側にまだ記録がない、またはブラウザの記録のほうが多い：ブラウザの記録を送る
-      cloudPush();
+    const rec=Object.assign({},st);delete rec.bk;
+    const r=await fetch(BK_URL,{method:"POST",body:JSON.stringify({name:st.name,key:st.bk.key,rec,sum:bkSum()}),keepalive:true});
+    const o=await r.json();
+    if(o.ok){const d=new Date();st.bk.at=`${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`;st.bk.err="";try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+    else st.bk.err=o.err==="key"?"この名前は、ほかの番号で控えが取られています。名前か番号を確かめてください。":"控えを送れませんでした。あとでもう一度送ります。";
+  }catch(e){if(st.bk)st.bk.err="電波がないなどで、控えを送れませんでした。あとでもう一度送ります。"}
+  bkBusy=false;showWhere();renderBk();
+  if(bkAgain){bkAgain=false;bkSoon()}
+}
+async function bkGet(name,key){
+  const r=await fetch(BK_URL+"?name="+encodeURIComponent(name)+"&key="+key);return r.json();
+}
+let bkPending=null;
+function renderBk(){
+  const el=$("bkbody");if(!el)return;
+  $("name").readOnly=$("home").style.display==="none"||!!st.bk;
+  if(!BK_URL){$("bk").hidden=true;return}
+  if(st.bk){
+    el.innerHTML=`<p>「${esc(st.name)}」の名前で、問題を解くたびにスプレッドシートへ控えを送っています。${st.bk.at?"最後に送ったのは "+esc(st.bk.at)+"。":""}</p>
+    ${st.bk.err?`<p class="xng">${esc(st.bk.err)}</p>`:""}
+    <button id="bksend">今すぐ控えを送る</button>
+    <p class="muted">スマホを替えたときや記録が消えたときは、新しい方で同じ名前と番号を入れて「控えから戻す」を押してください。名前は変えないでください（変えると控えが別になります）。</p>`;
+  }else{
+    el.innerHTML=`<p>名前（いちばん上の欄）と、自分で決めた4桁の番号で、記録の控えをスプレッドシートに取ります。番号は忘れないでください。</p>
+    <input id="bkpin" inputmode="numeric" maxlength="4" placeholder="4桁の番号" aria-label="4桁の番号" autocomplete="off">
+    <button id="bkstart">控えを始める</button>
+    <button id="bkload">控えから戻す（スマホを替えたとき）</button>
+    <div id="bkmsg">${bkMsg}</div>`;
+  }
+}
+async function bkLink(mode){
+  const pin=($("bkpin").value||"").trim(),name=st.name;
+  const say=s=>{bkMsg=s;$("bkmsg").innerHTML=s};
+  if(!name){say('<p class="xng">いちばん上の「名前」を先に入れてください。</p>');return}
+  if(!/^\d{4}$/.test(pin)){say('<p class="xng">番号は数字4桁で入れてください。</p>');return}
+  say('<p class="muted">確かめています…</p>');
+  try{
+    const key=await mkKey(name,pin),o=await bkGet(name,key);
+    if(!o.ok&&o.err==="key"){say('<p class="xng">この名前は、ほかの番号で控えが取られています。番号を確かめてください。</p>');return}
+    if(o.ok&&o.rec){
+      bkPending={key,rec:o.rec};
+      say(`<div class="xbox"><b>スプレッドシートの控え</b>${summ(o.rec)}<button class="btn" id="bkuse">控えの記録に置き換える</button></div><div class="xbox"><b>今のこのスマホの記録</b>${summ(st)}<button id="bkkeep">このスマホの記録で控えを上書きする</button></div>`);
+      return;
     }
-  }catch(e){cloudState="off";showWhere()}
-})();
+    if(mode==="load"){say('<p class="xng">この名前の控えは見つかりませんでした。名前を確かめてください。初めてなら「控えを始める」を押してください。</p>');return}
+    st.bk={key,at:"",err:""};bkMsg="";save();renderBk();showWhere();bkPush();
+  }catch(e){say('<p class="xng">つながりませんでした。電波のあるところでもう一度押してください。</p>')}
+}
+$("bk").addEventListener("click",e=>{
+  const id=e.target.id;
+  if(id==="bkstart")bkLink("start");
+  else if(id==="bkload")bkLink("load");
+  else if(id==="bksend")bkPush();
+  else if(id==="bkuse"&&bkPending){
+    const nm=st.name;
+    st=Object.assign({v:2,name:"",lic:0,cnt:0,q:{},days:{},tot:{n:0,o:0},every:null,rank:null},bkPending.rec);
+    st.name=nm;if(!LIC[st.lic])st.lic=0;st.bk={key:bkPending.key,at:"",err:""};bkPending=null;bkMsg="";
+    save();$("name").value=st.name;renderLic();renderHome();renderBk();showWhere();
+  }
+  else if(id==="bkkeep"&&bkPending){st.bk={key:bkPending.key,at:"",err:""};bkPending=null;bkMsg="";save();renderBk();showWhere();bkPush()}
+});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&bkTimer)bkPush()});
+renderBk();showWhere();
 
 renderLic();renderHome();show("home");
 }
